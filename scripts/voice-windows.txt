@@ -1,0 +1,2 @@
+-r brain-lock-windows.txt
+sounddevice==0.5.6 --hash=sha256:7f4162f514f007b0bf25a3ccfed3f1705bc2ec311888a90232729eec4f57a4f4
