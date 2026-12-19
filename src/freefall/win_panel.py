@@ -10,6 +10,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from PIL import Image
+from .win_profiles import Profile, Settings
 
 _INK = "#182c3a"
 _MUTED = "#4a6470"
@@ -197,7 +198,7 @@ _SAMPLE_TASK = "请读出任务编号和文件格式，只标出确认导出按�
 class _Request:
     source: str
     target: str
-    provider: str
+    provider: str | Profile
     prompt: str
     destination: str
     endpoint: str = ""
@@ -206,12 +207,13 @@ class _Request:
 class Panel:
     """Local preview first. Analysis and confirmed actions are separate operations."""
 
-    def __init__(self, root, backend):
+    def __init__(self, root, backend, profile: Profile | None = None):
         import tkinter as tk
         from tkinter import ttk
 
         self.root = root
         self.backend = backend
+        self.profile = profile
         self.job: _Job | None = None
         self.reviewed: _Request | None = None
         self.closing = False
@@ -250,9 +252,12 @@ class Panel:
         self.hint = ttk.Label(self.pick, style="Hint.TLabel")
         self.hint.grid(row=1, column=0, columnspan=2, sticky="w", pady=(5, 0))
         ttk.Label(controls, text="视觉模型", style="Section.TLabel").grid(row=3, column=0, sticky="w")
-        self.provider = ttk.Combobox(controls, values=tuple(backend.PROVIDERS.values()), state="readonly")
+        choices = list(backend.PROVIDERS.values())
+        if profile:
+            choices.append("已选 · " + profile.description)
+        self.provider = ttk.Combobox(controls, values=choices, state="readonly")
         self.provider.grid(row=4, column=0, sticky="ew", pady=(5, 5))
-        self.provider.current(tuple(backend.PROVIDERS).index("local"))
+        self.provider.current(len(choices) - 1 if profile else tuple(backend.PROVIDERS).index("local"))
         self.provider.bind("<<ComboboxSelected>>", self._provider_changed)
         self.privacy = ttk.Label(controls, style="Hint.TLabel")
         self.privacy.grid(row=5, column=0, sticky="w", pady=(0, 10))
@@ -308,10 +313,18 @@ class Panel:
     def _request(self) -> _Request:
         source = _SOURCES[self.source.get()]
         target = {"sample": "", "app": self.application.get(), "image": self.path.get()}[source]
-        provider = tuple(self.backend.PROVIDERS)[self.provider.current()]
+        index = self.provider.current()
+        provider = (
+            self.profile
+            if self.profile and index == len(self.backend.PROVIDERS)
+            else tuple(self.backend.PROVIDERS)[index]
+        )
         destination = self.provider.get()
         endpoint = ""
-        if provider == "responses":
+        if isinstance(provider, Profile):
+            endpoint = provider.url
+            destination = f"{provider.model}  ·  {urlsplit(endpoint).netloc}"
+        elif provider == "responses":
             try:
                 endpoint, model = self.backend.responses_destination()
             except ValueError:
@@ -600,7 +613,11 @@ def main() -> int:
 
     root = tk.Tk()
     try:
-        Panel(root, win_assistant)
+        try:
+            profile = Settings.load().current
+        except ValueError:
+            profile = None
+        Panel(root, win_assistant, profile)
         root.mainloop()
     finally:
         win_assistant.close()

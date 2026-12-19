@@ -19,6 +19,7 @@ from .config import Config
 from .providers import Frame, Message, ProviderError, get_provider
 from .providers._http import aclose_all
 from .win_local import ROOT, server
+from .win_profiles import Profile
 from .win_speech import transcribe
 
 __all__ = ["PROVIDERS", "analyze", "background", "close", "preview", "transcribe"]
@@ -130,9 +131,11 @@ def responses_destination() -> tuple[str, str]:
     return url, model
 
 
-def configuration(choice: str, cancel: threading.Event, progress: Progress) -> Config:
+def configuration(choice: str | Profile, cancel: threading.Event, progress: Progress) -> Config:
     _check(cancel)
-    if choice == "local":
+    if isinstance(choice, Profile):
+        cfg = choice.config()
+    elif choice == "local":
         cfg = server.config(cancel, progress)
     elif choice == "responses":
         url, model = responses_destination()
@@ -231,7 +234,7 @@ async def _inference(cfg: Config, image: Image.Image, prompt: str, cancel: threa
         await aclose_all()
 
 
-def analyze(image: Image.Image, prompt: str, provider: str, cancel: threading.Event, progress: Progress):
+def analyze(image: Image.Image, prompt: str, provider: str | Profile, cancel: threading.Event, progress: Progress):
     if not prompt.strip():
         raise ValueError("请输入问题。")
     cfg = configuration(provider, cancel, progress)
@@ -240,7 +243,7 @@ def analyze(image: Image.Image, prompt: str, provider: str, cancel: threading.Ev
 
 
 def background(
-    target: str, prompt: str, provider: str, cancel: threading.Event, progress: Progress, *, instance: str
+    target: str, prompt: str, provider: str | Profile, cancel: threading.Event, progress: Progress, *, instance: str
 ) -> str:
     cfg = configuration(provider, cancel, progress)
     return win_bridge.run_background(target, prompt, cfg, cancel, progress, instance=instance)

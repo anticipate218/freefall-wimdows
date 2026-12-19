@@ -22,6 +22,7 @@ from . import (
     win_workflow,
 )
 from .config import Config
+from .win_profiles import Profile
 from .decide.local import risky
 from .redact import redact
 
@@ -73,7 +74,7 @@ def fast_line(text: str) -> str | None:
 
 @dataclass(frozen=True)
 class Options:
-    provider: str = "local"
+    provider: str | Profile = "local"
     pinned: Target | None = None
     wake: bool = True
     speak: bool = False
@@ -82,7 +83,7 @@ class Options:
     previous: tuple[tuple[str, str], ...] = field(default=(), repr=False, compare=False)
 
 
-def route(provider: str) -> tuple[str, str] | None:
+def route(provider: str | Profile) -> tuple[str, str] | None:
     if provider == "local":
         return None
     cfg = win_assistant.configuration(provider, threading.Event(), lambda _: None)

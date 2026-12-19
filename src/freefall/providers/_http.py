@@ -53,7 +53,7 @@ async def aclose_all() -> None:
         await _clients.pop(key)[1].aclose()
 
 
-def _safe_error_text(body: bytes, limit: int = 400) -> str:
+def _safe_error_text(body: bytes, limit: int = 400, *, credential: str = "") -> str:
     """Error message only, with credentials scrubbed. Drops account ids and
     other echoed fields; keeps the error code when the body has one."""
     text = body.decode("utf-8", "replace")
@@ -74,7 +74,7 @@ def _safe_error_text(body: bytes, limit: int = 400) -> str:
     except (ValueError, AttributeError):
         pass
     # Scrub before cutting, so a key is never left half-visible at the limit.
-    return redact_provider_text(text)[:limit]
+    return redact_provider_text(text, extra=(credential,))[:limit]
 
 
 async def _sse_data(resp: httpx.Response) -> AsyncIterator[str | None]:
@@ -112,7 +112,9 @@ async def sse_json(
             timing.mark_headers()
         if resp.status_code >= 400:
             body = await resp.aread()
-            raise ProviderError(f"HTTP {resp.status_code} from {httpx.URL(url).host}: {_safe_error_text(body)}")
+            token = httpx.Headers(headers).get("authorization", "").removeprefix("Bearer ")
+            reason = _safe_error_text(body, credential=token)
+            raise ProviderError(f"HTTP {resp.status_code} from {httpx.URL(url).host}: {reason}")
         pending: list[str] = []
         async for data in _sse_data(resp):
             if data is None:

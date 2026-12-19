@@ -21,6 +21,7 @@
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -e ".[dev,voice]"
 .\.venv\Scripts\python.exe -m pytest tests/test_win_flow.py tests/test_win_voice.py tests/test_win_exports.py tests/test_win_viewer.py tests/test_win_listen.py
+.\.venv\Scripts\python.exe -m pytest tests/test_win_profiles.py tests/test_win_setup.py tests/test_win_vault.py tests/test_win_ccswitch.py
 cargo test --locked --manifest-path clients/Cargo.toml -p freefall-windows --lib
 ```
 

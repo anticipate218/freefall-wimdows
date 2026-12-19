@@ -24,9 +24,23 @@
 Tcl/Tk 和微软 VC++ x64 运行库。缺依赖时先告诉我，使用官方来源。
 检查安装脚本后运行 Install.cmd，再运行 Freefall.cmd --check。
 确认看到 Freefall Windows OK 后启动 Freefall.cmd，保持麦克风关闭。
-不要读取密钥、录音或改动已有项目。告诉我安装路径和第一条可以试的语音口令。
+首次进入「连接你的 AI」时让我自己选择 CC Switch、手填密钥或本机模式。
+不要读取、打印或代填密钥，不要录音。告诉我安装路径和第一条可以试的语音口令。
 如需离线视觉和写作，先询问我是否下载约 1.6 GB 模型和引擎，再运行 Install.cmd --model。
 ```
+
+## 首次启动，连接你的 AI
+
+<p align="center">
+  <img src="assets/windows/connect.png" width="43%" alt="首次打开选择 CC Switch、手动填写或仅用本机功能">
+  <img src="assets/windows/import.png" width="43%" alt="核对示例中的 Codex 服务、模型和地址，可分别测试文字与图片">
+</p>
+
+**已有 [CC Switch](https://github.com/farion1231/cc-switch)**　点「从 CC Switch 导入」，选择 Codex 的 API Key 配置，核对网址和模型，点「测试连接」或「测试识图」，再点「保存并启用」。Freefall 只保存引用，不复制密钥、不切换原服务。登录账号和托管凭据不支持导入。
+
+**手动填写**　可选择 OpenAI、OpenRouter、自定义 Responses API 或 Chat Completions。手填的密钥由当前 Windows 账户通过 DPAPI 加密保存。测试会向所选服务发出小额请求，可能计费。识图测试仅发送内置示例图。
+
+**只想试语音**　选择「仅用本机功能」即可。关麦后可在设置中随时切换模型、添加或移除配置。[详细操作和隐私说明](WINDOWS.md#首次配置)
 
 ## 试试这一句
 
@@ -56,7 +70,7 @@ Tcl/Tk 和微软 VC++ x64 运行库。缺依赖时先告诉我，使用官方来
 1. 准备 Windows x64、[64 位 Python 3.13](https://www.python.org/downloads/windows/)（含 Python Launcher、Tcl/Tk）和 [Visual C++ x64 运行库](https://aka.ms/vs/17/release/vc_redist.x64.exe)。语音需要 Windows 简体中文语音识别组件和麦克风权限。也可直接打字。
 2. 从 [Releases](https://github.com/anticipate218/freefall-wimdows/releases/latest) 下载 **Freefall-Windows-x64.zip** 和 **SHA256SUMS.txt**。在 PowerShell 中运行 `Get-FileHash .\Freefall-Windows-x64.zip -Algorithm SHA256`，与校验文件对照。此预览版尚未进行代码签名。
 3. 解压至用户可写的新目录，双击 **Install.cmd**。它会在项目内创建独立 Python 环境，从 PyPI 安装锁定版本并校验哈希。首次安装需要联网。
-4. 双击 **Freefall.cmd**。点头像开麦，右键收起或展开，拖动移动，图钉切换置顶。随时可在同一张卡片里打字。
+4. 双击 **Freefall.cmd**，在连接页选好服务或本机模式。点头像开麦，右键收起或展开，拖动移动，图钉切换置顶。随时可在同一张卡片里打字。
 
 需要本机视觉分析或写作时，在解压目录打开 PowerShell，执行以下命令。安装器会从 GitHub 和 ModelScope 获取固定版本的 llama.cpp、Qwen3-VL-2B 和视觉编码器，核对 SHA-256 后安装。下载约 1.6 GB，建议预留 4 GB 空间。
 

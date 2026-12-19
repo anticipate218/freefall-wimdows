@@ -30,7 +30,9 @@ def main():
                 or f.is_symlink()
                 or not f.resolve().is_relative_to(ROOT)
                 or any(p in {".git", ".scratch", ".env", ".venv", "__pycache__"} for p in f.parts)
-                or f.suffix.lower() in {".key", ".pyc", ".log", ".exe", ".dll", ".zip", ".pdb", ".sqlite"}
+                or f.suffix.lower()
+                in {".key", ".pyc", ".log", ".exe", ".dll", ".zip", ".pdb", ".sqlite", ".db", ".dpapi"}
+                or f.name.startswith("cc-switch.db")
             ):
                 raise ValueError(name)
             z.write(f, "Freefall-Windows/" + name)

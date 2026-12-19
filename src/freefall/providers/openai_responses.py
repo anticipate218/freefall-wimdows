@@ -63,7 +63,7 @@ class OpenAIResponses:
                 if not response.is_success:
                     # The body says why (invalid_api_key, model_not_found,
                     # rate_limit_exceeded); keys are scrubbed from it.
-                    reason = _safe_error_text(await response.aread(), limit=200)
+                    reason = _safe_error_text(await response.aread(), limit=200, credential=key)
                     raise ProviderError(f"HTTP {response.status_code} from {host}" + (f": {reason}" if reason else ""))
                 saw_event = False
                 async for line in response.aiter_lines():
@@ -94,14 +94,14 @@ class OpenAIResponses:
                         "response.incomplete",
                         "response.refusal.done",
                     ):
-                        raise ProviderError(f"OpenAI Responses: {kind}" + _event_reason(event))
+                        raise ProviderError(f"OpenAI Responses: {kind}" + _event_reason(event, key))
                 if not saw_event:
                     kind = response.headers.get("content-type", "").split(";")[0] or "no content type"
                     raise ProviderError(f"{host} sent no stream events (reply type {kind})")
                 raise ProviderError("Responses stream ended prematurely")
 
 
-def _event_reason(event: dict) -> str:
+def _event_reason(event: dict, credential: str = "") -> str:
     """ ": <code>: <message>" of an error event, scrubbed, or ""."""
     err = event.get("error")
     if not isinstance(err, dict):
@@ -109,7 +109,7 @@ def _event_reason(event: dict) -> str:
         err = response.get("error") or response.get("incomplete_details") if isinstance(response, dict) else None
     if not isinstance(err, dict):
         return ""
-    text = _safe_error_text(json.dumps({"error": err}).encode(), limit=200)
+    text = _safe_error_text(json.dumps({"error": err}).encode(), limit=200, credential=credential)
     return f": {text}" if text else ""
 
 

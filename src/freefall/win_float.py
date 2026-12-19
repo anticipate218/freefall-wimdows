@@ -14,6 +14,8 @@ from PIL import Image, ImageDraw, ImageTk
 
 from . import win_assistant, win_avatar, win_targets, win_voice, win_write
 from .win_voice import Options, VoiceSession, route
+from .win_profiles import Profile, Settings
+from .win_setup import Connections
 
 _BG = "#101722"
 _PANEL = "#1c2737"
@@ -85,6 +87,10 @@ class Icon(tk.Canvas):
         self.command()
         return "break"
 
+    def destroy(self):
+        self.command = None
+        super().destroy()
+
     def paint(self, hover=None):
         if hover is not None:
             self.hover = hover
@@ -147,8 +153,17 @@ def _round(root, width, height, mini):
 
 
 class Companion:
-    def __init__(self, root, provider="local"):
+    def __init__(self, root, provider="local", *, onboarding=False, storage=None):
         self.root = root
+        self.setup = None
+        self.storage = storage
+        self.accounts = Settings()
+        self.load_error = ""
+        if onboarding:
+            try:
+                self.accounts = Settings.load(path=storage)
+            except ValueError as exc:
+                self.load_error = str(exc)
         self.session: VoiceSession | None = None
         self.closing = self.expanded = self.mini = False
         self.ready = self.busy = self._error = self._moved = False
@@ -175,6 +190,7 @@ class Companion:
         root.bind("<Escape>", lambda _: self.interrupt())
         root.bind("<Control-m>", lambda _: self.toggle())
         root.bind("<Control-period>", lambda _: self.compact())
+        root.bind("<<CloseSetup>>", lambda _: self.close())
         root.bind("<Map>", lambda ev: self._mapped() if ev.widget == root else None)
         self.card = tk.Frame(root, bg=_BG, padx=16, pady=15)
         self.card.pack(fill="both", expand=True)
@@ -278,8 +294,11 @@ class Companion:
         self.controls = []
         self.draw_avatar()
         self._settings()
+        self._sync_accounts()
         self.describe()
         self._display()
+        if onboarding and not self.accounts.initialized:
+            self.connections()
         root.update_idletasks()
         root.geometry(f"{self.width}x{root.winfo_reqheight()}+{max(0, root.winfo_screenwidth() - self.width - 34)}+54")
         self._tick_id = root.after(60, self.tick)
@@ -309,8 +328,13 @@ class Companion:
             if var is self.target:
                 self.scope = box
                 box.configure(postcommand=self.refresh)
+            else:
+                self.model_box = box
             self.controls.append(box)
-            box.bind("<<ComboboxSelected>>", self.describe)
+            box.bind("<<ComboboxSelected>>", self.change_model if var is self.model else self.describe)
+        self.connect_button = _button(self.options, "管理 API Key  /  导入 CC Switch", self.connections, color=_MINT)
+        self.connect_button.pack(anchor="w", pady=(6, 0))
+        self.controls.append(self.connect_button)
         flags = tk.Frame(self.options, bg=_BG)
         flags.pack(fill="x", pady=(11, 9))
         for label, var in [("需说小助手", self.wake), ("语音播报", self.speak), ("只读模式", self.readonly)]:
@@ -417,6 +441,8 @@ class Companion:
         self._display()
 
     def compact(self):
+        if self.setup:
+            return
         if self.expanded:
             self.toggle_settings()
         self.mini = not self.mini
@@ -432,6 +458,8 @@ class Companion:
             self._fit()
 
     def toggle_settings(self):
+        if self.setup:
+            return
         if self.mini:
             self.compact()
         self.expanded = not self.expanded
@@ -447,7 +475,64 @@ class Companion:
         if self.session is None:
             self.scope.configure(values=[_FOLLOW, *win_targets.apps()])
 
+    def _sync_accounts(self):
+        self.custom = {f"{i + 1} · {p.description}": p for i, p in enumerate(self.accounts.profiles)}
+        self.model_box.configure(values=[*self.custom, *win_assistant.PROVIDERS.values()])
+        if self.accounts.current:
+            self.model.set(list(self.custom)[self.accounts.active])
+        elif self.accounts.initialized:
+            self.model.set(win_assistant.PROVIDERS["local"])
+
+    def change_model(self, event=None):
+        if self.session or self.setup:
+            return
+        choice = self.choice()
+        if self.accounts.initialized and (isinstance(choice, Profile) or choice == "local"):
+            selected = self.accounts.select(-1 if choice == "local" else self.accounts.profiles.index(choice))
+            try:
+                selected.save(path=self.storage)
+            except ValueError as exc:
+                self._sync_accounts()
+                self.show(str(exc), error=True)
+                return
+            self.accounts = selected
+        self.describe()
+
+    def connections(self):
+        if self.session or self.closing or self.setup:
+            return
+        if self.mini:
+            self.compact()
+        if self.expanded:
+            self.toggle_settings()
+        self._pending = None
+        self.consent.pack_forget()
+        self.card.pack_forget()
+        self.setup = Connections(
+            self.root, self.accounts, self._connected, self.resize, error=self.load_error, storage=self.storage
+        )
+        self.setup.pack(fill="both", expand=True)
+        for item in (self.setup.title, self.setup.top):
+            item.bind("<ButtonPress-1>", self.grab)
+            item.bind("<B1-Motion>", self.drag)
+        self.resize()
+
+    def _connected(self, settings):
+        self.setup.dispose()
+        self.setup = None
+        self.accounts = settings
+        if settings.initialized:
+            self.load_error = ""
+        self._sync_accounts()
+        self.card.pack(fill="both", expand=True)
+        self.describe()
+        self.resize()
+        self._fit()
+        self.root.focus_set()
+
     def choice(self):
+        if self.model.get() in self.custom:
+            return self.custom[self.model.get()]
         return next(k for k, v in win_assistant.PROVIDERS.items() if v == self.model.get())
 
     def describe(self, event=None):
@@ -456,6 +541,8 @@ class Companion:
         scope = "跟随前台" if self.target.get() == _FOLLOW else self.target.get()[:14]
         mode = "只读" if self.readonly.get() else "控制"
         model = "本机" if self.choice() == "local" else self.choice()
+        if isinstance(model, Profile):
+            model = model.name[:14]
         self.summary = f"{model}  ·  {scope}  ·  {mode}"
         self.detail.configure(text=self.summary)
         self.show(
@@ -465,7 +552,7 @@ class Companion:
         )
 
     def _fit(self):
-        if self.mini or not self.root.winfo_ismapped():
+        if self.setup or self.mini or not self.root.winfo_ismapped():
             return
         self.root.update_idletasks()
         count = self.caption.count("1.0", "end-1c", "displaylines")
@@ -559,7 +646,7 @@ class Companion:
             self._begin(text, opts)
 
     def _begin(self, text=None, approval=None):
-        if self.closing or self.session:
+        if self.closing or self.session or self.setup:
             return
         self._pending = None
         self.consent.pack_forget()
@@ -579,7 +666,7 @@ class Companion:
                 )
                 self.accept.configure(text="仅允许本次" if text else "允许至关麦")
                 self.consent.pack(fill="x", before=self.input)
-                self.show(f"{model} · {urlsplit(url).hostname}\n{data}，服务可能计费。语音识别留在本机。")
+                self.show(f"{model} · {urlsplit(url).netloc}\n{data}，服务可能计费。语音识别留在本机。")
                 self.resize()
                 return
             if self.expanded:
@@ -616,6 +703,8 @@ class Companion:
         self._display()
 
     def send(self):
+        if self.setup:
+            return
         text = self.request.get().strip()
         if self.closing:
             return
@@ -641,6 +730,8 @@ class Companion:
                 self.show(str(exc), error=True)
 
     def toggle(self):
+        if self.setup:
+            return
         if self.session:
             self.session.stop(close=True)
             self.state.config(text="正在关闭")
@@ -648,19 +739,24 @@ class Companion:
             self._begin()
 
     def interrupt(self):
-        if self._pending:
+        if self.setup:
+            if self.setup.mode != "home" or self.accounts.initialized:
+                self.setup.go_back()
+        elif self._pending:
             self.dismiss()
         elif self.session:
             self.session.stop()
 
     def open_panel(self):
-        if self.session:
+        if self.session or self.setup:
             return
         from .win_panel import Panel
 
         panel_root = tk.Toplevel(self.root)
-        panel = Panel(panel_root, win_assistant)
-        panel.provider.current(tuple(win_assistant.PROVIDERS).index(self.choice()))
+        selected = self.choice()
+        panel = Panel(panel_root, win_assistant, selected if isinstance(selected, Profile) else None)
+        if not isinstance(selected, Profile):
+            panel.provider.current(tuple(win_assistant.PROVIDERS).index(selected))
         panel._provider_changed()
         self.root.withdraw()
 
@@ -673,6 +769,9 @@ class Companion:
 
     def close(self):
         self.closing = True
+        if self.setup:
+            self.setup.dispose()
+            self.setup = None
         if self.session:
             self.session.stop(close=True)
             self.listen.configure(state="disabled")
@@ -743,14 +842,15 @@ class Companion:
             if self.busy:
                 self.detail.config(text=f"执行中  {time.monotonic() - self._started:.1f} 秒")
         self._pulse += 1
-        self.draw_avatar()
+        if not self.setup:
+            self.draw_avatar()
         self._tick_id = self.root.after(70 if current else 230, self.tick)
 
 
 def main(provider="local"):
     root = tk.Tk()
     root.withdraw()
-    companion = Companion(root, provider)
+    companion = Companion(root, provider, onboarding=True)
     root.deiconify()
     try:
         root.mainloop()

@@ -85,7 +85,7 @@ def check():
         "-X",
         "utf8",
         "-c",
-        "import sys, pathlib, tkinter, win32com.client, pythoncom, PIL.ImageTk, sounddevice, freefall.win_float as app;"
+        "import sys, pathlib, tkinter, win32com.client, pythoncom, win32crypt, win32cryptcon, PIL.ImageTk, sounddevice, freefall.win_float as app;"
         "assert pathlib.Path(app.__file__).resolve().parent == pathlib.Path('src/freefall').resolve();"
         "assert sys.prefix != sys.base_prefix; tkinter.Tcl()",
     )

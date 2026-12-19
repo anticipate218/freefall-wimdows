@@ -1,5 +1,6 @@
 """Exercise the actual Tk widgets without mapping a window or using microphone hardware."""
 
+import gc
 import threading
 import time
 
@@ -11,14 +12,18 @@ from freefall import win_voice
 
 @pytest.fixture(scope="module")
 def hidden_root():
+    gc.collect()
     root = ui.tk.Tk()
     root.withdraw()
     yield root
     root.destroy()
+    gc.collect()
 
 
 @pytest.fixture
 def app(monkeypatch, hidden_root):
+    # Collect Tk reference cycles on the owner thread before starting another worker.
+    gc.collect()
     root = ui.tk.Toplevel(hidden_root)
     root.withdraw()
     errors = []

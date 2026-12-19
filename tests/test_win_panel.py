@@ -1,5 +1,6 @@
 """Headless Windows panel tests. Inputs are synthetic, workers are fakes."""
 
+import gc
 import threading
 import time
 
@@ -90,6 +91,7 @@ def settle(app):
 
 @pytest.fixture(scope="module")
 def hidden_root():
+    gc.collect()
     tk = pytest.importorskip("tkinter")
     try:
         root = tk.Tk()
@@ -100,10 +102,12 @@ def hidden_root():
     root.withdraw()
     yield root
     root.destroy()
+    gc.collect()
 
 
 @pytest.fixture
 def app(monkeypatch, hidden_root):
+    gc.collect()
     import tkinter as tk
     from tkinter import messagebox
 
