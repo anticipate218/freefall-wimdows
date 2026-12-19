@@ -88,6 +88,15 @@ def test_multiple_apps(env):
     assert [call.args[0] for call in env.launch.call_args_list] == ["calc", "mspaint"]
 
 
+def test_named_after_launch_uses_the_new_instance(env):
+    env.app.return_value = "示例"
+    run("打开谷歌浏览器，然后在谷歌浏览器中查看页面")
+    assert env.launch.call_args.args[0] == "chrome"
+    assert env.app.call_args.args[1].readonly
+    assert env.app.call_args.args[2] == ("chrome", "chrome:123")
+    env.target.assert_called_once_with("chrome")
+
+
 def test_new_instance_validation(env):
     run("打开记事本然后输入文字你好")
     assert env.app.call_args.args[2] == ("notepad", "notepad:123")

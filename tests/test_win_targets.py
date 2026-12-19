@@ -218,3 +218,29 @@ def test_timeout_when_wrong_app_is_active(windows, monkeypatch):
     with pytest.raises(RuntimeError, match="目标窗口"):
         targets.launch("calc", threading.Event())
     windows.start.assert_called_once_with("calc")
+
+
+@pytest.mark.parametrize(
+    ("line", "tag"),
+    [
+        ("帮我打开浏览器", "msedge"),
+        ("请你打开一下谷歌浏览器", "chrome"),
+        ("打开火狐", "firefox"),
+        ("麻烦你打开Word", "winword"),
+        ("打开Excel", "excel"),
+        ("打开PPT", "powerpnt"),
+    ],
+)
+def test_fixed_desktop_apps_only(windows, monkeypatch, line, tag):
+    assert targets.parse_launch(line) == tag
+    assert targets.parse_launch(line + " --extra") is None
+    assert targets.parse_launch(line + "并输入内容") is None
+    path = "C:\\Program Files\\" + targets._PROGRAMS[tag][0]
+    windows._programs = lambda name: [path]
+    with monkeypatch.context() as patch:
+        patch.setattr(os.path, "isfile", lambda p: p == path)
+        windows.proc.CreateProcess.return_value = Mock(), Mock(), 1, 2
+        windows.start(tag)
+    assert windows.proc.CreateProcess.call_args.args[:2] == (path, f'"{path}"')
+    assert windows.expected(targets._Target(path, 33, 77), tag)
+    assert not windows.expected(targets._Target("C:\\Other\\" + tag + ".exe", 33, 77), tag)

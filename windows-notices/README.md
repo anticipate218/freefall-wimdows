@@ -2,6 +2,10 @@
 
 [Rust 客户端依赖许可](rust-client.md)随 Windows 安装包提供。Python、依赖包和可选模型从各自的来源安装。本目录记录本地推理所用的模型、引擎和相关上游组件。Freefall 自身的许可见安装目录下的 `LICENSE`。下面列出的文件均沿用其上游许可。
 
+## SenseVoiceSmall
+
+[阿里巴巴 FunASR 团队的 SenseVoiceSmall](https://github.com/FunAudioLLM/SenseVoice) 使用 [FunASR 模型许可](https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE)。安装器从 [csukuangfj 为 sherpa-onnx 转换的 INT8 版本](https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/tree/2365baeacb507f821a0c8120fcee3d484dba7a07) 取得模型及词表。先尝试 Hugging Face，再尝试 hf-mirror.com。安装时按[固定摘要](../src/freefall/win_asr_install.py)核验。发布 ZIP 不含权重。推理使用 [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 和 [NumPy](https://numpy.org)，依赖版本与哈希见[安装锁文件](../scripts/asr-windows.txt)。
+
 ## Qwen3-VL-2B-Instruct-GGUF
 
 [Qwen 在 ModelScope 发布的模型](https://modelscope.cn/models/Qwen/Qwen3-VL-2B-Instruct-GGUF)由语言模型和视觉编码器两部分组成。本机模型安装程序直接使用上游的 Q4_K_M 和 Q8_0 文件，未重新量化或修改权重。

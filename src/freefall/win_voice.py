@@ -13,7 +13,9 @@ from . import (
     instant,
     win_assistant,
     win_bridge,
+    win_dialog,
     win_listen,
+    win_observe,
     win_say,
     win_targets,
     win_tasks,
@@ -28,8 +30,35 @@ from .redact import redact
 
 Target = tuple[str, str]
 _WAKE = re.compile(r"^(?:你\s*好[，,、\s]*)?(?:助\s*手|小\s*助\s*手|free\s*fall\b)[，,、。！!\s]*", re.I)
-_STOP = {"停止", "停下", "停一下", "停止操作", "停止任务", "取消", "取消任务", "stop", "cancel"}
-_OFF = {"关闭麦克风", "关闭语音", "停止监听", "暂停监听", "暂停语音", "停止聆听", "休息一下"}
+_STOP = {
+    "停",
+    "停止",
+    "停下",
+    "停一下",
+    "停止操作",
+    "停止任务",
+    "取消",
+    "取消任务",
+    "先停一下",
+    "先停下",
+    "停下来",
+    "别动了",
+    "不要继续了",
+    "stop",
+    "cancel",
+}
+_OFF = {
+    "关闭麦克风",
+    "关闭语音",
+    "停止监听",
+    "暂停监听",
+    "暂停语音",
+    "停止聆听",
+    "休息一下",
+    "关掉麦克风",
+    "关麦",
+    "关掉语音",
+}
 _SHORT = {
     "向下滚动": "scroll down",
     "往下滚动": "scroll down",
@@ -53,7 +82,7 @@ _QUESTION = re.compile(
 
 
 def words(text: str) -> str:
-    return re.sub(r"\s+", "", text).casefold().strip("。.!！,，、")
+    return re.sub(r"\s+", "", text).casefold().strip("。.!！,，、？?")
 
 
 def fast_line(text: str) -> str | None:
@@ -62,7 +91,7 @@ def fast_line(text: str) -> str | None:
         return text
     line = _SHORT.get(words(text))
     if line is None:
-        m = re.fullmatch(r"(?:请)?(?:听写|输入文字|输入文本)[，,、：:\s]*(.+)", text)
+        m = re.fullmatch(r"(?:请)?(?:听写|输入文字|输入文本)[。，,、：:\s]*(.+)", text)
         if m and not any(c in m[1] for c in '"\\\r\n') and m[1].strip():
             line = 'type "' + m[1].strip() + '"'
     if line:
@@ -81,6 +110,15 @@ class Options:
     readonly: bool = False
     route: tuple[str, str] | None = None
     previous: tuple[tuple[str, str], ...] = field(default=(), repr=False, compare=False)
+    focus: win_targets.CompanionFocus | None = field(default=None, repr=False)
+    screen: bool = False
+    enhanced: bool = False
+
+    def foreground(self):
+        return self.focus.current() if self.focus else win_targets.foreground_target()
+
+    def matches(self, target):
+        return self.focus.current() == target if self.focus else win_targets.matches_foreground(*target)
 
 
 def route(provider: str | Profile) -> tuple[str, str] | None:
@@ -97,7 +135,12 @@ def route(provider: str | Profile) -> tuple[str, str] | None:
 def independent(text: str) -> bool:
     if flow := win_flow.plan(text):
         return not flow.foreground
-    return bool(win_tasks.plan(text) or win_targets.parse_launch(text) or win_write.requested(text))
+    return bool(
+        win_tasks.plan(text)
+        or win_targets.parse_launch(text)
+        or win_write.requested(text)
+        or win_dialog.requested(text)
+    )
 
 
 def local_command(text: str, readonly: bool) -> bool:
@@ -133,6 +176,9 @@ def execute(text, options: Options, target: Target | None, cancel, progress) -> 
             raise ValueError("打开应用需要使用「跟随前台」和「语音控制」。")
         progress("正在打开应用…")
         return "已打开 " + win_targets.launch(launch, cancel)
+    if win_dialog.requested(text, has_target=bool(target)):
+        answer = win_dialog.answer(text, options, cancel, progress)
+        return _Reply(answer, ((win_dialog.LABEL, answer[:3000]),))
     return _application(text, options, target, cancel, progress)
 
 
@@ -146,12 +192,27 @@ class _Reply(str):
 
 
 def _application(text, options, target, cancel, progress):
+    if risky(text):
+        raise ValueError("这项操作需要你手动确认，请在应用中完成。")
+    question = bool(
+        _QUESTION.match(text) or text.endswith(("？", "?", "吗", "吗。")) or win_dialog.visual_question(text)
+    )
+    if (
+        options.screen
+        and not options.pinned
+        and question
+        and win_dialog.explicit_visual(text)
+        and (not target or win_observe.whole_screen(text))
+    ):
+        return win_observe.read(text, options, cancel, progress)
     if not target:
-        raise ValueError("请在设置中选择目标应用，或切换到应用后说出指令。")
+        if question:
+            raise ValueError("没有可单独读取的窗口。可开启「允许读屏」，或说「读一下记事本里的内容」。")
+        raise ValueError("没找到可以操作的窗口。请直接说应用名和动作，例如「在记事本里向下滚动」。")
     name, instance = target
 
     def current():
-        return options.pinned == target if options.pinned else win_targets.matches_foreground(name, instance)
+        return options.pinned == target if options.pinned else options.matches(target)
 
     def check():
         if cancel.is_set():
@@ -160,9 +221,7 @@ def _application(text, options, target, cancel, progress):
             raise RuntimeError("前台应用已变化，请重新说指令。")
 
     check()
-    read = options.readonly or _QUESTION.match(text) or text.endswith(("？", "?", "吗", "吗。"))
-    if not read and risky(text):
-        raise ValueError("这项操作需要你手动确认，请在应用中完成。")
+    read = options.readonly or question
     short = None if read else fast_line(text)
     if short:
         if options.provider != "local" and route(options.provider) != options.route:
@@ -238,7 +297,11 @@ class VoiceSession:
         if words(text) in _STOP | _OFF:
             self.stop(close=words(text) in _OFF)
             return
-        target = None if independent(text) else self.options.pinned
+        target = None
+        if not independent(text):
+            target = self.options.pinned
+            if not target and self.options.focus and win_dialog.visual_question(text):
+                target = self.options.foreground()
         with self._lock:
             if self._job or self.closed.is_set():
                 raise RuntimeError("请先停止当前任务，或等待完成。")
@@ -275,7 +338,12 @@ class VoiceSession:
 
     def _listen(self):
         try:
-            win_listen.listen(self.closed, self.heard, lambda: self.notify_ui("ready"), self.partial, self._level)
+            engine = win_listen
+            if self.options.enhanced:
+                from . import win_asr
+
+                engine = win_asr
+            engine.listen(self.closed, self.heard, lambda: self.notify_ui("ready"), self.partial, self._level)
         except Exception as exc:
             if not self.closed.is_set():
                 self.notify_ui("device", redact(str(exc))[:180] or "语音设备不可用。")
@@ -300,7 +368,7 @@ class VoiceSession:
                 self._phrase_epoch = self._epoch
                 self._discard = self._job is not None or time.monotonic() < self._mute_until
             if not self._discard:
-                self._first_target = self.options.pinned or win_targets.foreground_target()
+                self._first_target = self.options.pinned or self.options.foreground()
         if words(_WAKE.sub("", text)) in _STOP | _OFF:
             self._discard = True
             with self._lock:
@@ -341,7 +409,7 @@ class VoiceSession:
                 self.notify_ui("error", "请使用简短的单句指令。")
                 return
         standalone = independent(body)
-        target = None if standalone else (self.options.pinned or win_targets.foreground_target())
+        target = None if standalone else (self.options.pinned or self.options.foreground())
         if not standalone and had_partial and target != first:
             self.notify_ui("error", "说话期间切换了应用，请重说一次。")
             return
@@ -350,6 +418,8 @@ class VoiceSession:
             if self.closed.is_set() or self._job or epoch != self._epoch:
                 return
             self._job = cancel
+        if self.options.focus:
+            self.notify_ui("transcript", body)
         self.notify_ui("task", f"{target[0] if target else 'Windows'}  ·  {body}")
         threading.Thread(target=self._work, args=(cancel, body, target), daemon=True).start()
 

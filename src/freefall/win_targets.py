@@ -32,6 +32,21 @@ _ALIASES = {
     "notepad": ("记事本", "記事本", "notepad"),
     "calc": ("计算器", "計算機", "計算器", "calculator", "calc"),
     "mspaint": ("画图", "画图工具", "小画家", "小畫家", "paint", "mspaint", "microsoft paint"),
+    "msedge": ("浏览器", "微软浏览器", "微软edge", "edge", "microsoft edge"),
+    "chrome": ("谷歌浏览器", "chrome", "google chrome"),
+    "firefox": ("火狐", "火狐浏览器", "firefox"),
+    "winword": ("word", "微软word", "microsoft word"),
+    "excel": ("excel", "微软excel", "microsoft excel"),
+    "powerpnt": ("powerpoint", "ppt", "microsoft powerpoint"),
+}
+_PROGRAMS = {
+    "msedge": (r"Microsoft\Edge\Application\msedge.exe",),
+    "chrome": (r"Google\Chrome\Application\chrome.exe",),
+    "firefox": (r"Mozilla Firefox\firefox.exe",),
+    **{
+        name: tuple(rf"Microsoft Office\{sub}\{name}.exe" for sub in (r"root\Office16", "Office16"))
+        for name in ("winword", "excel", "powerpnt")
+    },
 }
 _PACKAGES = {
     "notepad": ("microsoft.windowsnotepad", {"notepad"}),
@@ -44,7 +59,8 @@ def parse_launch(text: str) -> str | None:
     """Match an entire, unambiguous app-opening utterance."""
     words = " ".join(unicodedata.normalize("NFKC", text).casefold().split()).rstrip(" 。.!！")
     match = re.fullmatch(
-        r"(?:(?:请|請)? ?(?:帮我|幫我)? ?(?:打开|打開|启动|啟動)|(?:please )?(?:open|launch|start) )(.+)", words
+        r"(?:(?:请你?|請|麻烦你?)? ?(?:帮我|幫我|给我)? ?(?:打开|打開|启动|啟動)(?:一下)?|(?:please )?(?:open|launch|start) )(.+)",
+        words,
     )
     if not match:
         return None
@@ -175,9 +191,14 @@ class _Windows:
         return sorted(names.values(), key=str.casefold)
 
     def start(self, tag: str) -> None:
-        if tag not in _PACKAGES:
-            raise ValueError("仅支持打开记事本、计算器或画图。")
-        path = ntpath.join(self.system, tag + ".exe")
+        if tag in _PROGRAMS:
+            path = next((p for p in self._programs(tag) if os.path.isfile(p)), None)
+            if not path:
+                raise ValueError(f"标准安装目录中没有找到 {_ALIASES[tag][0]}。")
+        elif tag in _PACKAGES:
+            path = ntpath.join(self.system, tag + ".exe")
+        else:
+            raise ValueError("不支持直接启动这个应用。")
         keep = ("SystemRoot", "WINDIR", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "ProgramFiles")
         env = {k: os.environ[k] for k in keep if k in os.environ}
         try:
@@ -190,6 +211,16 @@ class _Windows:
         proc.Close()
 
     @staticmethod
+    def _programs(tag):
+        from win32com.shell import shell, shellcon
+
+        for folder in (shellcon.CSIDL_PROGRAM_FILES, shellcon.CSIDL_PROGRAM_FILESX86):
+            root = shell.SHGetFolderPath(0, folder, 0, 0)
+            if ntpath.isabs(root):
+                for relative in _PROGRAMS[tag]:
+                    yield ntpath.join(root, relative)
+
+    @staticmethod
     def _program_files() -> str:
         from win32com.shell import shell, shellcon
 
@@ -198,8 +229,10 @@ class _Windows:
     def expected(self, target: _Target, tag: str) -> bool:
         # These system executables can forward activation to an existing
         # instance or a packaged Windows app with a different PID and name.
-        package, names = _PACKAGES[tag]
         image = ntpath.normcase(target.path)
+        if tag in _PROGRAMS:
+            return target.name.casefold() == tag and any(ntpath.normcase(p) == image for p in self._programs(tag))
+        package, names = _PACKAGES[tag]
         if image == ntpath.normcase(ntpath.join(self.system, tag + ".exe")):
             return True
         if target.name.casefold() not in names:
@@ -252,10 +285,49 @@ def matches_foreground(name: str, instance: str) -> bool:
     return current is not None and current[0].casefold() == name.casefold() and current[1] == instance
 
 
+class CompanionFocus:
+    """Preserve a known window across a click on our own card, never guess from Z-order."""
+
+    def __init__(self):
+        self.last = None
+        self._lock = threading.Lock()
+
+    def current(self):
+        if sys.platform != "win32":
+            return None
+        with self._lock:
+            return self._resolve()
+
+    def _resolve(self):
+        w = _windows()
+        try:
+            hwnd = w.gui.GetForegroundWindow()
+            if not hwnd:
+                self.last = None
+                return None
+            if w.proc.GetWindowThreadProcessId(hwnd)[1] != os.getpid():
+                owner = w.target(hwnd)
+                if hwnd != w.gui.GetForegroundWindow():
+                    self.last = None
+                    return None
+                self.last = (hwnd, owner)
+            saved = self.last
+            if not saved or not saved[1]:
+                return None
+            handle, owner = saved
+            if (handle != hwnd and w.target(handle) != owner) or hwnd != w.gui.GetForegroundWindow():
+                self.last = None
+                return None
+            return owner.name, owner.instance
+        except w.errors:
+            self.last = None
+            return None
+
+
 def launch_target(name: str, cancel: threading.Event) -> tuple[str, str]:
     """Start one allowlisted app, then wait for its own foreground window."""
-    if name not in _PACKAGES:
-        raise ValueError("仅支持打开记事本、计算器或画图。")
+    if name not in _ALIASES:
+        raise ValueError("不支持直接启动这个应用。")
     windows = _windows()
     if cancel.is_set():
         raise InterruptedError("已取消。")

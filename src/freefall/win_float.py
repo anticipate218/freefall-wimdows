@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 
 from PIL import Image, ImageDraw, ImageTk
 
-from . import win_assistant, win_avatar, win_targets, win_voice, win_write
+from . import win_asr_install, win_assistant, win_avatar, win_targets, win_voice, win_write
 from .win_voice import Options, VoiceSession, route
 from .win_profiles import Profile, Settings
 from .win_setup import Connections
@@ -176,6 +176,13 @@ class Companion:
         self.armed_until = self._started = 0.0
         self.width = 388
         self.pinned = True
+        self.focus = win_targets.CompanionFocus()
+        if onboarding:
+            self.focus.current()
+        self.screen = tk.BooleanVar(root, False)
+        self.has_asr = win_asr_install.available()
+        self.enhanced = tk.BooleanVar(root, self.has_asr)
+        self.transcript = ""
         self.target = tk.StringVar(root, value=_FOLLOW)
         self.wake = tk.BooleanVar(root, False)
         self.speak = tk.BooleanVar(root, False)
@@ -250,6 +257,8 @@ class Companion:
         self.caption.configure(yscrollcommand=self.scroll.set)
         self.caption.tag_configure("meta", foreground=_DIM, font=("Segoe UI", -13))
         self.caption.tag_configure("drive", foreground=_MINT, font=(_FONT, -14, "bold"))
+        self.heard_line = _button(self.card, "", self.revise, color=_BLUE)
+        self.heard_line.configure(anchor="w")
         self.consent = tk.Frame(self.card, bg=_BG)
         self.accept = _button(self.consent, "允许", self.approve, color=_MINT)
         self.accept.pack(side="right")
@@ -335,6 +344,32 @@ class Companion:
         self.connect_button = _button(self.options, "管理 API Key  /  导入 CC Switch", self.connections, color=_MINT)
         self.connect_button.pack(anchor="w", pady=(6, 0))
         self.controls.append(self.connect_button)
+        speech = tk.Frame(self.options, bg=_BG)
+        speech.pack(fill="x", pady=(6, 0))
+        for label, var in [
+            ("增强语音 · SenseVoice" if self.has_asr else "系统听写 · SAPI", self.enhanced),
+            ("允许读屏", self.screen),
+        ]:
+            check = tk.Checkbutton(
+                speech,
+                text=label,
+                variable=var,
+                bg=_BG,
+                fg=_FG,
+                selectcolor=_PANEL,
+                activebackground=_BG,
+                activeforeground=_MINT,
+                font=(_FONT, -13),
+                cursor="hand2",
+                bd=0,
+                highlightthickness=0,
+                command=self.describe,
+            )
+            check.pack(side="left", expand=True, anchor="w")
+            if var is self.enhanced and not self.has_asr:
+                check.configure(state="disabled", disabledforeground=_DIM)
+            else:
+                self.controls.append(check)
         flags = tk.Frame(self.options, bg=_BG)
         flags.pack(fill="x", pady=(11, 9))
         for label, var in [("需说小助手", self.wake), ("语音播报", self.speak), ("只读模式", self.readonly)]:
@@ -357,7 +392,8 @@ class Companion:
             self.controls.append(check)
         _label(
             self.options,
-            "开麦后，环境语音也可能触发操作。说「停止」中断任务，说「关闭语音」关麦。右键机器人收起或展开。",
+            "允许读屏后，询问屏幕或没有可读窗口时，视觉问题可能把主屏截图发送给所选模型。开麦后环境语音也可能触发操作。"
+            + ("" if self.has_asr else "\n运行 Install.cmd --asr 可安装增强语音。"),
             12,
             wraplength=347,
             justify="left",
@@ -538,7 +574,11 @@ class Companion:
     def describe(self, event=None):
         self._pending = None
         self.consent.pack_forget()
-        scope = "跟随前台" if self.target.get() == _FOLLOW else self.target.get()[:14]
+        scope = (
+            ("窗口和主屏" if self.screen.get() else "自动识别")
+            if self.target.get() == _FOLLOW
+            else self.target.get()[:14]
+        )
         mode = "只读" if self.readonly.get() else "控制"
         model = "本机" if self.choice() == "local" else self.choice()
         if isinstance(model, Profile):
@@ -546,7 +586,7 @@ class Companion:
         self.summary = f"{model}  ·  {scope}  ·  {mode}"
         self.detail.configure(text=self.summary)
         self.show(
-            "点机器人说「查看磁盘空间和内存，生成表格和可视化报告，然后打开报告」。"
+            "点机器人说话。可以直接提问、翻译、写文档，或说「帮我看看当前窗口」。"
             if self.target.get() == _FOLLOW
             else "已选定目标应用，请在输入框或通过语音下达指令。"
         )
@@ -632,6 +672,9 @@ class Companion:
             self.speak.get(),
             readonly,
             None if provider == "local" else route(provider),
+            focus=self.focus,
+            screen=self.screen.get() and not pinned,
+            enhanced=self.has_asr and self.enhanced.get(),
         )
 
     def dismiss(self):
@@ -659,11 +702,14 @@ class Companion:
                     self.compact()
                 self._pending = opts, text
                 url, model = opts.route
-                data = (
-                    "仅发送写作要求"
-                    if text and win_write.requested(text) and not win_voice.win_flow.plan(text)
-                    else "跨应用操作可能发送指令、步骤结果、指定应用画面、控件文字及字段值"
-                )
+                data = "可能发送指令、步骤结果、应用画面、控件文字及字段值"
+                if opts.screen:
+                    data += "。已允许视觉问题发送主屏截图，可能含其他应用的隐私信息"
+                if text and not win_voice.win_flow.plan(text):
+                    if win_write.requested(text):
+                        data = "仅发送写作要求"
+                    elif win_voice.win_dialog.requested(text):
+                        data = "仅发送本次问题的文字"
                 self.accept.configure(text="仅允许本次" if text else "允许至关麦")
                 self.consent.pack(fill="x", before=self.input)
                 self.show(f"{model} · {urlsplit(url).netloc}\n{data}，服务可能计费。语音识别留在本机。")
@@ -680,7 +726,7 @@ class Companion:
             if text:
                 self._submit(text)
             else:
-                self.show("正在连接本机麦克风…")
+                self.show("正在加载本机 SenseVoice 语音模型…" if opts.enhanced else "正在连接本机麦克风…")
                 self.session.start()
             self._display()
             self.resize()
@@ -694,6 +740,7 @@ class Companion:
             self.resize()
 
     def _submit(self, text):
+        self.clear_transcript()
         self.session.submit(text)
         self.last_submission = text
         self.busy = True
@@ -701,6 +748,20 @@ class Companion:
         self.request.delete(0, "end")
         self._hint()
         self._display()
+
+    def clear_transcript(self):
+        self.transcript = ""
+        self.heard_line.pack_forget()
+        self.heard_line.configure(text="")
+
+    def revise(self):
+        if not self.transcript or self.request.get() or self.busy or self._pending:
+            return
+        self.placeholder.place_forget()
+        self.request.insert(0, self.transcript)
+        self.request.focus_set()
+        self.request.icursor("end")
+        self.request.xview_moveto(1)
 
     def send(self):
         if self.setup:
@@ -786,9 +847,18 @@ class Companion:
             self.active_error = text
         elif kind == "ready":
             self.ready = True
+            self.detail.configure(
+                text=("SenseVoice" if self.session.options.enhanced else "系统听写") + "  ·  " + self.summary
+            )
             self.show(
                 "先说「小助手」，再说指令。" if self.wake.get() else "直接说任务。说「停止」中断，「关闭语音」关麦。"
             )
+        elif kind == "transcript":
+            self.transcript = text
+            excerpt = text[:17] + ("…" if len(text) > 17 else "")
+            self.heard_line.configure(text="听到  " + excerpt + "    ·  修改")
+            self.heard_line.pack(anchor="w", fill="x", before=self.input, pady=(5, 0))
+            self.resize()
         elif kind == "task":
             self.busy = True
             self.armed_until = 0
@@ -820,6 +890,8 @@ class Companion:
 
     def tick(self):
         current = self.session
+        if not self.setup and self.root.winfo_ismapped() and self.target.get() == _FOLLOW:
+            self.focus.current()
         if current:
             while True:
                 try:
@@ -827,6 +899,9 @@ class Companion:
                 except queue.Empty:
                     break
             if current.closed.is_set() and not current.alive():
+                if self.transcript:
+                    self.clear_transcript()
+                    self.resize()
                 self.session = None
                 self.ready = self.busy = self._typing_job = False
                 self.armed_until = 0

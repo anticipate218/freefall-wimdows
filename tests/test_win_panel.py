@@ -89,22 +89,6 @@ def settle(app):
     app.root.update()
 
 
-@pytest.fixture(scope="module")
-def hidden_root():
-    gc.collect()
-    tk = pytest.importorskip("tkinter")
-    try:
-        root = tk.Tk()
-    except tk.TclError as exc:
-        if "display" in str(exc).lower():
-            pytest.skip(f"Tk display unavailable: {exc}")
-        raise
-    root.withdraw()
-    yield root
-    root.destroy()
-    gc.collect()
-
-
 @pytest.fixture
 def app(monkeypatch, hidden_root):
     gc.collect()

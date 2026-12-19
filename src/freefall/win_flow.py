@@ -6,7 +6,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
-from . import win_system, win_targets, win_tasks, win_write
+from . import win_dialog, win_system, win_targets, win_tasks, win_write
 from .decide.local import risky
 
 
@@ -47,11 +47,42 @@ _CREATE = r"(?:再|并|并且|同时)?(?:请)?(?:把|将)?(?:刚才的?|上面�
 _DEST = re.compile(
     r"(?:并且|然后|并|再)?(?:(?:把|将)(?:结果|它们?|文件))?(?:保存|存放|放|存)(?:在|到|至)(?:我的)?(桌面|文档(?:目录|文件夹)?)"
 )
-_TOP = r"(?:请|麻烦)?(?:帮我|给我|替我)?(?:先)?"
+_TOP = r"(?:请你?|麻烦你?)?(?:帮我|给我|替我)?(?:先)?"
 _QUERY = r"(?:各个?|每个|所有|全部|本地)?(?:硬盘|磁盘|盘符|分区|内存|物理内存|系统版本|windows版本|[a-z]盘)"
 _REF = r"(?:刚才|上次|上一步|之前|前面)(?:的)?(?:结果|数据|内容|信息|报告)"
 _READ = r"(?:请)?(?:读取|读出|读一下|识别|提取|总结|概括|描述|分析|查看|看看|看一下|解释|翻译|找出|列出|告诉我|获取|这是什么|有多少)"
 _APP = re.compile(r"^(?:在|从|到|切换到)([\w .+()-]{1,64}?)(?:里面|中|里|内|上|窗口[,，]?)(.+)$")
+APP_NAMES = {
+    "记事本": "notepad",
+    "画图": "mspaint",
+    "计算器": "calculatorapp",
+    "浏览器": "msedge",
+    "微软浏览器": "msedge",
+    "edge": "msedge",
+    "谷歌浏览器": "chrome",
+    "谷歌浏览器chrome": "chrome",
+    "chrome": "chrome",
+    "微信": "weixin",
+    "word": "winword",
+    "文档编辑器": "winword",
+    "表格": "excel",
+    "excel": "excel",
+    "火狐": "firefox",
+    "火狐浏览器": "firefox",
+    "小红书": "xiaohongshu",
+    "飞书": "feishu",
+    "钉钉": "dingtalk",
+    "vscode": "code",
+    "vs code": "code",
+    "ppt": "powerpnt",
+    "powerpoint": "powerpnt",
+}
+_KNOWN = "(?:" + "|".join(map(re.escape, sorted(APP_NAMES.keys() - {"表格"}, key=len, reverse=True))) + ")"
+_OBSERVE_APP = re.compile(
+    rf"^({_READ}|看下|读读|看一看)(?:一下)?\s*({_KNOWN})\s*(?:里面|里|中|上|内|的|当前|窗口|页面|网页|显示)(.*)$",
+    re.I,
+)
+_SUBJECT = re.compile(rf"^({_KNOWN})\s*(?:里面|里|中|上|窗口)[,， ]*(.+)$", re.I)
 _DENY = re.compile(
     r"不要|先别|不用|别再|禁止|请勿|不允许|取消|停止|不必|覆盖|替换|清空|删除|上传|发给|发送|下载|付款|转账|密码|密钥|登录|注册表|运行脚本|运行命令|运行代码|执行代码|https?://|[\\/$<>|&]|[a-z]:",
     re.I,
@@ -100,7 +131,13 @@ def _split(line):
 
 
 def _app(word):
+    if match := _OBSERVE_APP.fullmatch(word):
+        if not re.search(r"然后|接着|并且|再(?:点击|输入|打开|保存)|点击|填写|输入文字|打开应用", word):
+            return Step("read", word, match[2])
+        return None
     match = _APP.fullmatch(word)
+    if not match:
+        match = _SUBJECT.fullmatch(word)
     if not match:
         return None
     app, command = match.groups()
@@ -108,10 +145,30 @@ def _app(word):
     command = command.strip(" ,")
     if not command or not name:
         return None
-    if name in {"本机", "终端", "桌面", "电脑", "系统", "我的文档", "此电脑", "命令行", "当前页面"}:
+    if name in {
+        "本机",
+        "终端",
+        "桌面",
+        "电脑",
+        "系统",
+        "我的文档",
+        "此电脑",
+        "命令行",
+        "当前页面",
+        "屏幕",
+        "主屏",
+        "这个屏幕",
+    }:
+        return None
+    reading = bool(re.match(_READ, command) or win_dialog.visual_question(command))
+    if not reading and not re.match(
+        r"点击|点开|单击|双击|点一下|输入|向下|向上|往下|往上|上一页|下一页|翻到|按下|选中|选择|填写|填入|把|将|搜索|查找|打开|粘贴|复制|滚动|切换|按|缩小|放大|修改|在.{1,50}(?:输入|填写)|click\b|type\b|scroll\b|press\b",
+        command,
+        re.I,
+    ):
         return None
     return Step(
-        "read" if re.match(_READ, command) else "act",
+        "read" if reading else "act",
         command.strip(" ,"),
         "" if name in {"当前应用", "当前窗口", "前台", "前台应用", "当前"} else name,
     )
@@ -119,7 +176,7 @@ def _app(word):
 
 def _compile(text: str) -> Flow | None:
     line = unicodedata.normalize("NFKC", text).strip(" 。.!！")
-    if not line or len(line) > 500 or not line.isprintable():
+    if not line or len(line) > 500 or not line.isprintable() or win_dialog.supplied_text(text):
         return None
     line = re.sub("^" + _TOP, "", line, count=1)
     line = re.sub(r"^(?:跨应用|跨软件|连续执行|工作流)[, :]*", "", line)
@@ -128,7 +185,7 @@ def _compile(text: str) -> Flow | None:
         return None
     # Plain writing requests belong to the document editor. Preserve the original text exactly.
     chunks = _split(line)
-    named = _app(line)
+    named = _app(chunks[0])
     reference = re.match(r"(?:把|将)?" + _REF, compact)
     explicit = bool(
         reference
@@ -180,7 +237,11 @@ def _compile(text: str) -> Flow | None:
         and not re.search(r"计算器和|记事本和|画图和", compact)
     ):
         return None
-    if risky(text) or _DENY.search(compact) or compact.endswith(("?", "吗")):
+    if (
+        risky(text)
+        or _DENY.search(compact)
+        or (compact.endswith(("?", "吗")) and not (named and named.action == "read" and len(chunks) == 1))
+    ):
         return Flow((), error="这条组合指令包含不明确或需确认的操作，未执行任何步骤。")
     locations = {"桌面" if m[1] == "桌面" else "文档" for m in _DEST.finditer(compact)}
     if len(locations) > 1:

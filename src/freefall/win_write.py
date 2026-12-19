@@ -40,6 +40,10 @@ action|可见的动作、speaker|说话人、dialogue|台词。speaker 与 dialo
 
 
 def requested(text: str) -> bool:
+    from .win_dialog import supplied_text
+
+    if supplied_text(text):
+        return False
     line = re.sub(r"\s+", "", text)
     if re.search(r"文件夹|目录结构|^请?(?:不要|别|勿|不必)|^新建(?:一个)?空白", line):
         return False

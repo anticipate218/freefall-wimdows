@@ -172,6 +172,17 @@ def transcribe(cancel: threading.Event, progress: _Progress) -> str:
         return ""
     if sys.platform != "win32":
         raise RuntimeError("此语音输入需要 Windows。")
+    from . import win_asr_install
+
+    if win_asr_install.available():
+        from . import win_asr
+
+        pcm = _record(cancel, progress)
+        if not pcm or cancel.is_set():
+            return ""
+        progress("录音已停止，正在本机识别…")
+        text = win_asr.recognize(None, pcm)
+        return "" if cancel.is_set() else text
     import pythoncom
 
     progress("正在准备本机语音识别…")

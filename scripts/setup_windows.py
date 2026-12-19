@@ -91,12 +91,25 @@ def check():
     )
     if MODEL.exists():
         check_model()
+    command(
+        PY,
+        "-I",
+        "-B",
+        "-X",
+        "utf8",
+        "-c",
+        "from freefall.win_asr_install import available; "
+        "print('Speech:', 'SenseVoiceSmall' if available() else 'Windows SAPI (run Install.cmd --asr to upgrade)')",
+    )
     print("Freefall Windows OK. Local model:", "installed" if MODEL.exists() else "optional, run Install.cmd --model")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", action="store_true", help="also download Qwen3-VL and llama.cpp")
+    speech = parser.add_mutually_exclusive_group()
+    speech.add_argument("--asr", action="store_true", help="require local SenseVoiceSmall (about 240 MB)")
+    speech.add_argument("--basic", action="store_true", help="skip the enhanced speech download and use Windows SAPI")
     parser.add_argument("--check", action="store_true", help="check only, no installation or downloads")
     args = parser.parse_args()
     if (
@@ -108,6 +121,8 @@ def main():
         raise SystemExit("Requires Windows x64 and 64-bit CPython 3.13 with Tcl/Tk.")
     if args.check:
         check()
+        if args.asr:
+            command(PY, "-I", "-B", "-X", "utf8", "-m", "freefall.win_asr_install", "--check")
         return
     if not CLIENT.exists():
         if not shutil.which("cargo"):
@@ -127,7 +142,7 @@ def main():
     portable.check_client(CLIENT)
     if not PY.exists():
         command(sys.executable, "-I", "-m", "venv", VENV)
-    command(
+    pip = [
         PY,
         "-I",
         "-m",
@@ -141,11 +156,21 @@ def main():
         "--index-url",
         "https://pypi.org/simple",
         "-r",
-        "scripts/voice-windows.txt",
-    )
+    ]
+    command(*pip, "scripts/voice-windows.txt")
     command(PY, "-I", "-m", "pip", "--isolated", "check")
     site = VENV / "Lib/site-packages"
     (site / "freefall-windows.pth").write_text("../../../src\n", encoding="ascii")
+    if not args.basic:
+        print("Installing on-device SenseVoiceSmall speech recognition (~240 MB). Use --basic to skip.", flush=True)
+        try:
+            command(*pip, "scripts/asr-windows.txt")
+            command(PY, "-I", "-m", "pip", "--isolated", "check")
+            command(PY, "-I", "-B", "-X", "utf8", "-m", "freefall.win_asr_install")
+        except subprocess.CalledProcessError:
+            if args.asr:
+                raise
+            print("Enhanced speech unavailable. Windows SAPI remains available. Retry with Install.cmd --asr.")
     if args.model:
         models()
     check()

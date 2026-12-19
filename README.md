@@ -22,7 +22,8 @@
 下载 Freefall-Windows-x64.zip 和 SHA256SUMS.txt。校验 SHA-256，不一致就停止。
 解压到用户可写的新目录，不覆盖旧版本。检查 64 位 Python 3.13、py 启动器、
 Tcl/Tk 和微软 VC++ x64 运行库。缺依赖时先告诉我，使用官方来源。
-检查安装脚本后运行 Install.cmd，再运行 Freefall.cmd --check。
+检查安装脚本后运行 Install.cmd --asr，安装约 240 MB 的本地语音模型。
+运行 Freefall.cmd --check，核对 Speech 显示 SenseVoiceSmall。
 确认看到 Freefall Windows OK 后启动 Freefall.cmd，保持麦克风关闭。
 首次进入「连接你的 AI」时让我自己选择 CC Switch、手填密钥或本机模式。
 不要读取、打印或代填密钥，不要录音。告诉我安装路径和第一条可以试的语音口令。
@@ -41,6 +42,18 @@ Tcl/Tk 和微软 VC++ x64 运行库。缺依赖时先告诉我，使用官方来
 **手动填写**　可选择 OpenAI、OpenRouter、自定义 Responses API 或 Chat Completions。手填的密钥由当前 Windows 账户通过 DPAPI 加密保存。测试会向所选服务发出小额请求，可能计费。识图测试仅发送内置示例图。
 
 **只想试语音**　选择「仅用本机功能」即可。关麦后可在设置中随时切换模型、添加或移除配置。[详细操作和隐私说明](WINDOWS.md#首次配置)
+
+## 可以直接问，也可以让它看
+
+| 你说 | 助手会做什么 |
+| --- | --- |
+| 把早上好翻译成英文 | 直接回答，随后可说「换个说法」。无需切换应用 |
+| 这个报错是什么意思 | 读取刚才使用的应用。点击机器人后，仍会检查原窗口是否有效 |
+| 帮我读一下记事本里的内容 | 按名称寻找可见的记事本，不需要先把它切到前台 |
+| 看看屏幕上有什么 | 打开设置中的「允许读屏」后，可按需查看一次主屏。云端模型会收到截图 |
+| 停一下、关闭语音 | 分别中断当前任务或结束语音会话 |
+
+默认优先使用本地 **SenseVoiceSmall**。说完可点「听到 … · 修改」把原话放回输入框，按 Enter 才重新提交。转写、翻译和识图都可能出错，重要内容请核对。
 
 ## 试试这一句
 
@@ -67,9 +80,9 @@ Tcl/Tk 和微软 VC++ x64 运行库。缺依赖时先告诉我，使用官方来
 
 ## 手动安装
 
-1. 准备 Windows x64、[64 位 Python 3.13](https://www.python.org/downloads/windows/)（含 Python Launcher、Tcl/Tk）和 [Visual C++ x64 运行库](https://aka.ms/vs/17/release/vc_redist.x64.exe)。语音需要 Windows 简体中文语音识别组件和麦克风权限。也可直接打字。
+1. 准备 Windows x64、[64 位 Python 3.13](https://www.python.org/downloads/windows/)（含 Python Launcher、Tcl/Tk）和 [Visual C++ x64 运行库](https://aka.ms/vs/17/release/vc_redist.x64.exe)。语音需要麦克风权限，备用系统听写需要 Windows 简体中文语音识别组件。也可直接打字。
 2. 从 [Releases](https://github.com/anticipate218/freefall-wimdows/releases/latest) 下载 **Freefall-Windows-x64.zip** 和 **SHA256SUMS.txt**。在 PowerShell 中运行 `Get-FileHash .\Freefall-Windows-x64.zip -Algorithm SHA256`，与校验文件对照。此预览版尚未进行代码签名。
-3. 解压至用户可写的新目录，双击 **Install.cmd**。它会在项目内创建独立 Python 环境，从 PyPI 安装锁定版本并校验哈希。首次安装需要联网。
+3. 解压至用户可写的新目录，双击 **Install.cmd**。它会在项目内创建独立 Python 环境，从 PyPI 安装锁定版本并校验哈希。首次安装需要联网，默认还会下载约 240 MB 的本地语音模型。下载失败可运行 Install.cmd --asr 重试，只用系统听写可用 Install.cmd --basic。
 4. 双击 **Freefall.cmd**，在连接页选好服务或本机模式。点头像开麦，右键收起或展开，拖动移动，图钉切换置顶。随时可在同一张卡片里打字。
 
 需要本机视觉分析或写作时，在解压目录打开 PowerShell，执行以下命令。安装器会从 GitHub 和 ModelScope 获取固定版本的 llama.cpp、Qwen3-VL-2B 和视觉编码器，核对 SHA-256 后安装。下载约 1.6 GB，建议预留 4 GB 空间。
@@ -99,7 +112,7 @@ Set-Location freefall-wimdows
 .\Freefall.cmd
 ```
 
-[语音识别](src/freefall/win_listen.py) · [任务解析](src/freefall/win_flow.py) · [跨应用执行](src/freefall/win_workflow.py) · [文件导出](src/freefall/win_exports.py) · [Windows 客户端](clients/windows) · [打包说明](BUILD-WINDOWS.md)
+[增强语音](src/freefall/win_asr.py) · [问答与翻译](src/freefall/win_dialog.py) · [系统听写](src/freefall/win_listen.py) · [任务解析](src/freefall/win_flow.py) · [跨应用执行](src/freefall/win_workflow.py) · [文件导出](src/freefall/win_exports.py) · [Windows 客户端](clients/windows) · [打包说明](BUILD-WINDOWS.md)
 
 ## 致谢与许可
 

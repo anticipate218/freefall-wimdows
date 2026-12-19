@@ -5,23 +5,9 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, replace
 
-from . import win_exports, win_local, win_system, win_targets, win_tasks, win_viewer, win_write
-from .win_flow import Flow
+from . import win_dialog, win_exports, win_local, win_system, win_targets, win_tasks, win_viewer, win_write
+from .win_flow import APP_NAMES, Flow
 
-_NAMES = {
-    "记事本": "notepad",
-    "画图": "mspaint",
-    "计算器": "calculatorapp",
-    "浏览器": "msedge",
-    "微软浏览器": "msedge",
-    "edge": "msedge",
-    "谷歌浏览器": "chrome",
-    "微信": "weixin",
-    "word": "winword",
-    "文档编辑器": "winword",
-    "表格": "excel",
-    "火狐": "firefox",
-}
 _LABELS = {
     "query": "读取系统信息",
     "save": "保存并校验",
@@ -53,6 +39,11 @@ def _check(cancel):
         raise InterruptedError
 
 
+def _app_name(label):
+    name = label.casefold().removesuffix(".exe")
+    return APP_NAMES.get(name, name)
+
+
 def _bind(flow, options, target):
     if flow.error:
         raise ValueError(flow.error)
@@ -68,20 +59,24 @@ def _bind(flow, options, target):
         if step.action not in {"read", "act"}:
             continue
         if not step.app:
-            if not target:
-                raise ValueError("请在指令里说出目标应用名，或在目标窗口前台时说话。")
+            if not target and not (
+                options.screen
+                and not options.pinned
+                and step.action == "read"
+                and win_dialog.explicit_visual(step.value)
+            ):
+                raise ValueError("请说出应用名，例如「从记事本里读取内容，然后生成表格」。")
             bound[""] = target
             continue
-        if step.app in bound or step.app in launched:
+        name = _app_name(step.app)
+        if name in bound or name in launched:
             continue
-        name = step.app.casefold().removesuffix(".exe")
-        name = _NAMES.get(name, name)
         if name in win_targets._EXCLUDED:
             raise ValueError("目标包含多个应用或系统界面，无法单独操作。")
         item = win_targets.single_target(name)
         if not item or (options.pinned and item != options.pinned):
             raise ValueError(f"请确认「{step.app}」只打开了一个可见实例，并检查目标范围。")
-        bound[step.app] = item
+        bound[name] = item
     return bound
 
 
@@ -161,10 +156,10 @@ def run(flow: Flow, options, target, cancel, progress, app_command, previous=())
                 sections.append(("排序结果", detail))
                 receipts.append(detail.splitlines()[0])
             elif op in {"read", "act"}:
-                item = bound[step.app]
+                item = bound[_app_name(step.app)]
                 if step.app and win_targets.single_target(item[0]) != item:
                     raise RuntimeError("应用实例已变化，未向新窗口发送操作。")
-                if not step.app and not options.pinned and not win_targets.matches_foreground(*item):
+                if not step.app and not options.pinned and item and not options.matches(item):
                     raise RuntimeError("前台应用已变化，已停止。")
                 scoped = replace(options, pinned=item if step.app else options.pinned, readonly=op == "read")
                 command = arg
@@ -185,7 +180,7 @@ def run(flow: Flow, options, target, cancel, progress, app_command, previous=())
                 else:
                     if not result.strip():
                         raise ValueError("没有读到内容。")
-                    sections.append((item[0], result))
+                    sections.append((item[0] if item else "主屏", result))
                     title = "应用内容摘要"
             elif op == "save":
                 if not sections:

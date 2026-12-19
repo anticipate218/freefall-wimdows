@@ -8,7 +8,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from freefall import win_speech as speech
+from freefall import win_asr, win_asr_install, win_speech as speech
 
 
 @pytest.fixture(autouse=True)
@@ -19,7 +19,18 @@ def audio(monkeypatch):
     sd.CallbackStop = type("CallbackStop", (Exception,), {})
     sd.CallbackAbort = type("CallbackAbort", (Exception,), {})
     monkeypatch.setitem(sys.modules, "sounddevice", sd)
+    monkeypatch.setattr(win_asr_install, "available", lambda: False)
     return sd
+
+
+def test_enhanced_panel_uses_in_memory_pcm(monkeypatch):
+    monkeypatch.setattr(speech, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(win_asr_install, "available", lambda: True)
+    monkeypatch.setattr(speech, "_record", lambda *_: b"audio")
+    recognize = Mock(return_value="早上好")
+    monkeypatch.setattr(win_asr, "recognize", recognize)
+    assert speech.transcribe(threading.Event(), lambda _: None) == "早上好"
+    recognize.assert_called_once_with(None, b"audio")
 
 
 def test_pre_cancel_does_not_even_load_audio(audio):

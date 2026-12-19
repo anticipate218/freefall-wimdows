@@ -15,19 +15,12 @@ KEY = "synthetic-connection-fixture"
 CANDIDATE = win_ccswitch.Candidate("entry", "Test", "responses", "https://test.example/v1", "model1")
 
 
-@pytest.fixture(scope="module")
-def root():
-    gc.collect()
-    tk = win_float.tk.Tk()
-    tk.withdraw()
-    yield tk
-    tk.destroy()
-    gc.collect()
-
-
 @pytest.fixture
-def start(root, tmp_path, monkeypatch):
+def start(hidden_root, tmp_path, monkeypatch):
     gc.collect()
+    root = hidden_root
+    monkeypatch.setattr(win_float.win_targets.CompanionFocus, "current", lambda _: None)
+    monkeypatch.setattr(win_float.win_asr_install, "available", lambda: False)
     windows = []
     errors = []
     monkeypatch.setattr(root, "report_callback_exception", lambda t, v, tb: errors.append(type(v).__name__))

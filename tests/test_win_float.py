@@ -10,16 +10,6 @@ from freefall import win_float as ui
 from freefall import win_voice
 
 
-@pytest.fixture(scope="module")
-def hidden_root():
-    gc.collect()
-    root = ui.tk.Tk()
-    root.withdraw()
-    yield root
-    root.destroy()
-    gc.collect()
-
-
 @pytest.fixture
 def app(monkeypatch, hidden_root):
     # Collect Tk reference cycles on the owner thread before starting another worker.
@@ -32,6 +22,8 @@ def app(monkeypatch, hidden_root):
     monkeypatch.setattr(ui.win_targets, "apps", lambda: ["Fixture"])
     monkeypatch.setattr(ui.win_targets, "single_target", lambda n: ("Fixture", "42:1") if n == "Fixture" else None)
     monkeypatch.setattr(ui.win_targets, "foreground_target", lambda: ("Fixture", "42:1"))
+    monkeypatch.setattr(ui.win_targets.CompanionFocus, "current", lambda _: ("Fixture", "42:1"))
+    monkeypatch.setattr(ui.win_asr_install, "available", lambda: False)
 
     def listen(cancel, heard, ready, partial, level):
         ready()
@@ -239,3 +231,35 @@ def test_inline_cloud_denial_or_edit_does_not_send(app, monkeypatch):
     app.request.insert("end", "吧")
     app.approve()
     assert not app.session and "变化" in app.message
+
+
+def test_revise_transcript_in_place_does_not_retry_or_overwrite(app):
+    app.toggle()
+    wait(app, lambda: app.ready)
+    app.session.heard("把明天翻译成英语")
+    wait(app, lambda: app.message == "窗口回执" and not app.busy)
+    assert app.transcript == "把明天翻译成英语"
+    app.heard_line.invoke()
+    assert app.request.get() == app.transcript and not app.busy
+    app.request.insert("end", "。")
+    app.heard_line.invoke()
+    assert app.request.get().endswith("。")
+    app.session.heard("关麦")
+    wait(app, lambda: not app.session)
+    assert not app.transcript and not app.heard_line["text"]
+
+
+def test_cloud_scope_is_immutable_and_screen_starts_off(app, monkeypatch):
+    assert not app.screen.get()
+    app.model.set(ui.win_assistant.PROVIDERS["responses"])
+    monkeypatch.setattr(ui, "route", lambda _: ("https://demo.example/v1", "demo"))
+    app.screen.set(True)
+    app.toggle()
+    assert app._pending and "主屏截图" in app.message
+    app.screen.set(False)
+    app.approve()
+    assert not app.session and "变化" in app.message
+    app.screen.set(True)
+    app.request.insert(0, "把早上好翻译成英文")
+    app.send()
+    assert app._pending and "仅发送本次问题" in app.message and "主屏截图" not in app.message

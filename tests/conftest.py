@@ -12,6 +12,26 @@ import sys
 
 import pytest
 
+
+@pytest.fixture(scope="session")
+def hidden_root():
+    """Keep one main-thread Tcl interpreter. Each GUI test creates a fresh Toplevel."""
+    import gc
+
+    tk = pytest.importorskip("tkinter")
+    gc.collect()
+    try:
+        root = tk.Tk()
+    except tk.TclError as exc:
+        if "display" in str(exc).lower() and sys.platform != "win32":
+            pytest.skip(f"Tk display unavailable: {exc}")
+        raise
+    root.withdraw()
+    yield root
+    root.destroy()
+    gc.collect()
+
+
 ISSUE = "issue #63"
 
 POSIX_UID = "the ChatGPT plan provider calls os.getuid, so it cannot run on Windows"

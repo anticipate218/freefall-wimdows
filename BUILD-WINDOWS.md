@@ -1,6 +1,6 @@
 # Windows 安装与构建
 
-发布包使用本地 Python 环境，包含编译好的 Windows x64 客户端。首次安装使用 PyPI、锁定的依赖版本和 SHA-256 校验。默认不下载模型。不要在安装后移动虚拟环境，换目录时请重新解压安装。
+发布包使用本地 Python 环境，包含编译好的 Windows x64 客户端。首次安装使用 PyPI、锁定的依赖版本和 SHA-256 校验。默认下载约 240 MB 的 SenseVoiceSmall 语音模型，使用 Install.cmd --basic 可跳过。Install.cmd --asr 要求增强语音安装成功，使用 Install.cmd --check --asr 可离线核验。视觉与写作模型单独安装。不要在安装后移动虚拟环境，换目录时请重新解压安装。
 
 ## 源码构建
 
@@ -22,6 +22,8 @@
 .\.venv\Scripts\python.exe -m pip install -e ".[dev,voice]"
 .\.venv\Scripts\python.exe -m pytest tests/test_win_flow.py tests/test_win_voice.py tests/test_win_exports.py tests/test_win_viewer.py tests/test_win_listen.py
 .\.venv\Scripts\python.exe -m pytest tests/test_win_profiles.py tests/test_win_setup.py tests/test_win_vault.py tests/test_win_ccswitch.py
+.\.venv\Scripts\python.exe -m pytest tests/test_win_asr.py tests/test_win_asr_install.py tests/test_win_dialog.py tests/test_win_observe.py
+.\.venv\Scripts\python.exe -I -B -X utf8 scripts/bench_windows_speech.py --baseline
 cargo test --locked --manifest-path clients/Cargo.toml -p freefall-windows --lib
 ```
 
